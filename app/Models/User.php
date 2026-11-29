@@ -47,7 +47,8 @@ final class User extends BaseModel
      * finders below so email and mobile can never drift apart.
      */
     private const LOGIN_SELECT = 'SELECT u.id, u.full_name, u.password_hash, u.password_changed_at, u.status,
-                    r.code AS role_code, ud.status AS membership_status
+                    r.code AS role_code, ud.status AS membership_status,
+                    ud.info_requested_at, ud.info_replied_at
                FROM users u
                JOIN roles r ON r.id = u.role_id
           LEFT JOIN user_divisions ud ON ud.user_id = u.id AND ud.membership_type = \'home\'';
@@ -186,6 +187,19 @@ final class User extends BaseModel
             "UPDATE users SET status = 'active', joined_at = COALESCE(joined_at, NOW()) WHERE id = :id AND status = 'pending'",
             ['id' => $id]
         );
+    }
+
+    /**
+     * A new NIC photograph sent in answer to the moderator's request for more
+     * information. Only an applicant still waiting may replace it: a verified
+     * member's NIC on file is the one their moderator checked.
+     */
+    public function replaceNicPhoto(int $id, string $path): bool
+    {
+        return $this->execute(
+            "UPDATE users SET nic_photo_path = :path WHERE id = :id AND status = 'pending'",
+            ['path' => $path, 'id' => $id]
+        ) === 1;
     }
 
     public function roleIdFor(string $code): ?int

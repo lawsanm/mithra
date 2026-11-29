@@ -24,13 +24,17 @@ final class AuthMiddleware
      *
      * /logout is here because ending a session you no longer have should be a
      * no-op, never a redirect loop. The reset pages are here because the
-     * member who needs them cannot sign in. The Router does not check a
-     * session on these paths, so an ended session can still reach them.
+     * member who needs them cannot sign in. /register/more-info is here for
+     * the same reason: a pending applicant answers their moderator from it,
+     * and the controller admits only one who has just proved their password.
+     * The Router does not check a session on these paths, so an ended session
+     * can still reach them.
      */
     private const SIGN_IN_PATHS = [
         '/login',
         '/register',
         '/register/pending',
+        '/register/more-info',
         '/logout',
         '/forgot-password',
         '/reset-password',

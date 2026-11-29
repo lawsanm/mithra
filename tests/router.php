@@ -127,7 +127,7 @@ foreach (['/dashboard', '/items', '/admin', '/moderator/verifications'] as $path
 // The sign-in screens and the pages that introduce Mithra are the exception,
 // and every other path is not.
 $gate = new AuthMiddleware();
-foreach (['/login', '/register', '/register/pending', '/logout', '/login/', '/register/', '/', '/how-it-works', '/transparency', '/help'] as $path) {
+foreach (['/login', '/register', '/register/pending', '/register/more-info', '/logout', '/login/', '/register/', '/', '/how-it-works', '/transparency', '/help'] as $path) {
     check($gate->handle($path, null) === null, 'Signed-out visitor must reach ' . $path);
     $checks++;
 }
