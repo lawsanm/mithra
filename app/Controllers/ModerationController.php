@@ -11,8 +11,9 @@ declare(strict_types=1);
  * business rule, so it lives in VerificationService, not here (§6).
  *
  * Home applications, temporary-community applications and their extension
- * requests share the queue (Plan §6.5). "Request more info" is in Figma but
- * has no state to record, so it stays visibly unavailable.
+ * requests share the queue (Plan §6.5). "Request more info" keeps the
+ * application waiting and records the question; the applicant answers it from
+ * the sign-in screen (home) or their temporary-community page.
  */
 final class ModerationController extends Controller
 {
@@ -69,15 +70,36 @@ final class ModerationController extends Controller
             return;
         }
 
+        $this->renderShow($application, [], '', $this->queryValue('ask') === '1');
+    }
+
+    /**
+     * The detail screen. After a refused request for more information the
+     * dialog comes back open with what was typed (§11: forms re-render).
+     *
+     * @param array<string, mixed>  $application
+     * @param array<string, string> $infoErrors
+     */
+    private function renderShow(array $application, array $infoErrors = [], string $infoNote = '', bool $openInfo = false): void
+    {
+        if ($infoErrors !== []) {
+            http_response_code(422);
+        }
+
         $this->render('moderator/verifications/show', [
             'kind'      => $this->kindOf($application),
             'applicant' => [
                 'initials'     => User::initials((string) $application['full_name']),
                 'name'         => (string) $application['full_name'],
-                'status'       => $this->badgeFor($this->stateOf($application)),
-                'status_label' => $this->labelFor($this->stateOf($application)),
+                'status'       => $this->badgeFor($this->displayState($application)),
+                'status_label' => $this->labelFor($this->displayState($application)),
                 'submitted'    => $this->submittedLine($application),
             ],
+            'infoRequest' => $this->infoRequestView($application),
+            'noteMax'     => VerificationService::INFO_NOTE_MAX,
+            'infoErrors'  => $infoErrors,
+            'infoNote'    => $infoNote,
+            'openInfo'    => $openInfo,
             'facts'     => $this->facts($application),
             'documents' => $this->documents($application),
             'decided'  => $this->stateOf($application) !== 'pending',
@@ -123,7 +145,98 @@ final class ModerationController extends Controller
         );
     }
 
+    /**
+     * POST /moderator/verifications/{id}/request-info — ask the applicant for
+     * more, from the dialog on the detail screen.
+     */
+    public function requestInfo(int $id): void
+    {
+        $note = $this->posted('info_note');
+
+        try {
+            $application = $this->verifications->requestInfo($id, $this->userId(), $note);
+        } catch (ValidationException $exception) {
+            $errors = $exception->errors();
+
+            if (isset($errors['info_note'])) {
+                // The note itself was refused, so the application is readable.
+                $this->renderShow($this->verifications->review($id, $this->userId()), $errors, $note);
+
+                return;
+            }
+
+            $this->flash(implode(' ', $errors), 'error');
+            $this->redirect('/moderator/verifications/' . $id);
+
+            return;
+        } catch (RecordNotFoundException | AccessDeniedException $exception) {
+            $this->renderException($exception);
+
+            return;
+        }
+
+        $told = $application['membership_type'] === 'temporary'
+            ? 'They have been notified in Mithra.'
+            : $this->emailHomeApplicant($application, trim($note));
+
+        $this->flash(sprintf('More information requested from %s. %s', (string) $application['full_name'], $told));
+        $this->redirect('/moderator/verifications/' . $id);
+    }
+
     // ── Plumbing ────────────────────────────────────────────────────────────
+
+    /**
+     * A pending home applicant cannot see in-app notifications, so the question
+     * goes by email with a link to sign in and answer it.
+     *
+     * @param array<string, mixed> $application
+     *
+     * @return string what to tell the moderator about delivery
+     */
+    private function emailHomeApplicant(array $application, string $note): string
+    {
+        $email = (string) ($application['email'] ?? '');
+        $base  = rtrim((string) Config::get('app.url', ''), '/');
+
+        if ($base === '' && Config::get('app.env', 'production') === 'local') {
+            $base = 'http://' . (string) ($_SERVER['HTTP_HOST'] ?? 'localhost') . base_url();
+        }
+
+        $sent = $email !== '' && $base !== '' && Mailer::fromConfig()->send(
+            $email,
+            'Your Mithra moderator needs more information',
+            "Hello {$application['full_name']},\n\nYour {$application['division_name']} moderator needs a little more "
+            . "before approving your application:\n\n{$note}\n\nSign in at {$base}/login with the email or mobile number "
+            . "and password you registered with to answer.\n"
+        );
+
+        return $sent
+            ? 'They have been emailed and can answer when they sign in.'
+            : 'No email could be sent, so let them know — they can answer when they sign in.';
+    }
+
+    /**
+     * The open or answered question on this application, for the detail
+     * screen, or null when none was asked.
+     *
+     * @param array<string, mixed> $application
+     *
+     * @return array<string, mixed>|null
+     */
+    private function infoRequestView(array $application): ?array
+    {
+        if ($application['info_requested_at'] === null) {
+            return null;
+        }
+
+        return [
+            'awaiting'   => UserDivision::awaitingApplicant($application),
+            'note'       => (string) $application['info_request_note'],
+            'asked_on'   => date('j M Y', strtotime((string) $application['info_requested_at'])),
+            'replied_on' => $application['info_replied_at'] === null ? '' : date('j M Y', strtotime((string) $application['info_replied_at'])),
+            'reply'      => (string) ($application['info_reply'] ?? ''),
+        ];
+    }
 
     /**
      * Both decisions differ only in the service call and the sentence they
@@ -166,8 +279,8 @@ final class ModerationController extends Controller
                 (string) $row['division_name'],
                 date('j M Y', strtotime((string) $row['created_at']))
             ),
-            'status'       => $this->badgeFor($this->stateOf($row)),
-            'status_label' => $this->labelFor($this->stateOf($row)),
+            'status'       => $this->badgeFor($this->displayState($row)),
+            'status_label' => $this->labelFor($this->displayState($row)),
             'href'         => base_url() . '/moderator/verifications/' . (string) $row['id'],
         ];
     }
@@ -280,10 +393,24 @@ final class ModerationController extends Controller
         return ($row['renewal_requested_at'] ?? null) !== null ? 'pending' : (string) $row['status'];
     }
 
+    /**
+     * What the badge says: a waiting application whose moderator asked for
+     * more reads as such until the applicant answers.
+     *
+     * @param array<string, mixed> $row
+     */
+    private function displayState(array $row): string
+    {
+        $state = $this->stateOf($row);
+
+        return $state === 'pending' && UserDivision::awaitingApplicant($row) ? 'info_requested' : $state;
+    }
+
     private function badgeFor(string $status): string
     {
         return match ($status) {
             'pending'  => 'warning',
+            'info_requested' => 'info',
             'active'   => 'success',
             'rejected' => 'error',
             default    => 'info',
@@ -294,6 +421,7 @@ final class ModerationController extends Controller
     {
         return match ($status) {
             'pending'  => 'Awaiting review',
+            'info_requested' => 'More info requested',
             'active'   => 'Approved',
             'rejected' => 'Rejected',
             default    => ucfirst($status),

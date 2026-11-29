@@ -9,10 +9,11 @@ declare(strict_types=1);
  *
  * The NIC photograph and proof of address are the applicant's own uploads
  * (Plan §18.1), served through the access-checked photo proxy to this
- * division's moderator and the Admin only (Plan §25.3). "Request more info" is
- * in Figma but user_divisions has no state between pending and decided, so it
- * is not offered. The checklist is the moderator's own aid and is not
- * recorded, so it is not rendered as a form field.
+ * division's moderator and the Admin only (Plan §25.3). "Request more info"
+ * opens a dialog (partials/modal-request-info.php) whose note the applicant
+ * answers; the application keeps waiting meanwhile, so Approve and Reject stay
+ * available. The checklist is the moderator's own aid and is not recorded, so
+ * it is not rendered as a form field.
  *
  * @var array $documents label/url pairs for the submitted documents
  * @var array $applicant initials, name, status, status_label, submitted
@@ -20,6 +21,11 @@ declare(strict_types=1);
  * @var bool  $decided   whether this application has already been decided
  * @var int   $recordId  the membership id the decisions post to
  * @var string $kind     Home community, Temporary community or Temporary extension
+ * @var array|null $infoRequest awaiting, note, asked_on, replied_on, reply — or null
+ * @var int    $noteMax    the longest request note allowed
+ * @var array  $infoErrors refusals of the last request note, to reopen the dialog
+ * @var string $infoNote   the refused note, sent back
+ * @var bool   $openInfo   show the request dialog open (?ask=1, without JavaScript)
  * @var array|null $flash
  */
 
@@ -35,6 +41,8 @@ $decided   = $decided ?? true;
 $recordId  = (int) ($recordId ?? 0);
 $kind      = (string) ($kind ?? 'Home community');
 $isHome    = $kind === 'Home community';
+$infoRequest = $infoRequest ?? null;
+$noteMax     = (int) ($noteMax ?? VerificationService::INFO_NOTE_MAX);
 
 $pageTitle = (string) $applicant['name'];
 $navActive = 'verifications';
@@ -93,6 +101,23 @@ include __DIR__ . '/../../../partials/header.php';
 
         <div class="stack">
 
+            <?php if ($infoRequest !== null): ?>
+                <section class="panel" aria-labelledby="info-request-title">
+                    <h2 class="panel__title" id="info-request-title">More information</h2>
+                    <p class="line-item">
+                        <span class="line-item__label">You asked on <?= e($infoRequest['asked_on']) ?></span>
+                        <span class="badge badge--<?= $infoRequest['awaiting'] ? 'info' : 'success' ?>">
+                            <?= $infoRequest['awaiting'] ? 'Waiting for the applicant' : 'Answered ' . e($infoRequest['replied_on']) ?>
+                        </span>
+                    </p>
+                    <p><?= nl2br(e($infoRequest['note'])) ?></p>
+                    <?php if (!$infoRequest['awaiting']): ?>
+                        <p class="record-meta"><strong>Their reply:</strong></p>
+                        <p><?= $infoRequest['reply'] === '' ? 'No note — check the documents they sent again under Submitted proof.' : nl2br(e($infoRequest['reply'])) ?></p>
+                    <?php endif; ?>
+                </section>
+            <?php endif; ?>
+
             <section class="panel">
                 <h2 class="panel__title">Before you approve</h2>
                 <?php if ($isHome): ?>
@@ -141,10 +166,9 @@ include __DIR__ . '/../../../partials/header.php';
                 <button class="btn btn--ghost" type="submit">Reject</button>
             </form>
 
-            <span class="preview-action">
-                <button class="btn btn--ghost" type="button" disabled>Request more info</button>
-                <span class="demo-note">Not available yet</span>
-            </span>
+            <a class="btn btn--ghost" href="?ask=1#request-info" data-modal-open="request-info">
+                <?= $infoRequest !== null && $infoRequest['awaiting'] ? 'Change request' : 'Request more info' ?>
+            </a>
 
             <form method="post" action="<?= base_url() ?>/moderator/verifications/<?= e((string) $recordId) ?>/approve" novalidate>
                 <?= csrf_field() ?>
@@ -155,4 +179,9 @@ include __DIR__ . '/../../../partials/header.php';
 
 </div>
 
+<?php if (!$decided): ?>
+    <?php $infoApplicant = (string) $applicant['name']; include __DIR__ . '/../../../partials/modal-request-info.php'; ?>
+<?php endif; ?>
+
+<?php $pageScripts = ['modal.js']; ?>
 <?php include __DIR__ . '/../../../partials/footer.php'; ?>

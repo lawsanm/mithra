@@ -96,6 +96,32 @@ final class CommunityController extends Controller
     }
 
     /**
+     * POST /community/temporary/more-info — answer the moderator's request for
+     * more information about an application or an extension.
+     */
+    public function moreInfo(): void
+    {
+        try {
+            $this->replies()->answerTemporary($this->userId(), $this->posted('info_reply'), uploaded_files('info_proof'));
+        } catch (ValidationException $exception) {
+            $errors = $exception->errors();
+
+            // The shared rules name the file 'proof'; this form's field is 'info_proof'.
+            if (isset($errors['proof'])) {
+                $errors['info_proof'] = $errors['proof'];
+                unset($errors['proof']);
+            }
+
+            $this->renderPage($errors, ['info_reply' => $this->posted('info_reply')]);
+
+            return;
+        }
+
+        $this->flash('Sent. Your moderator has your answer and will decide soon.');
+        $this->redirect('/community/temporary');
+    }
+
+    /**
      * POST /community/temporary/leave — withdraw a pending request, or leave.
      */
     public function leave(): void
@@ -150,7 +176,8 @@ final class CommunityController extends Controller
             static fn (array $row): bool => (int) $row['id'] !== $homeId
         ));
 
-        $state = $current === null ? 'none' : (string) $current['status'];
+        $state   = $current === null ? 'none' : (string) $current['status'];
+        $askedBy = $this->replies()->openTemporaryRequest($me);
 
         // A rejection stays on screen for a week with its reason, and the form
         // comes back pre-filled so the member can resubmit (§19).
@@ -173,12 +200,31 @@ final class CommunityController extends Controller
                 'proof_type' => '',
             ],
             'errors'        => $errors,
+            'infoRequest'   => $askedBy === null ? null : [
+                'note'      => (string) $askedBy['info_request_note'],
+                'asked_on'  => date('j M Y', strtotime((string) $askedBy['info_requested_at'])),
+                'moderator' => (string) ($askedBy['requested_by_name'] ?? 'Your moderator'),
+                'reply'     => (string) ($input['info_reply'] ?? ''),
+                'proof'     => VerificationService::isExtension($askedBy) ? 'fresh proof of stay' : 'proof of stay',
+            ],
+            'noteMax'       => VerificationService::INFO_NOTE_MAX,
             'promotion'     => [
                 'temporary_name' => (string) ($current['division_name'] ?? ''),
                 'home_line'      => (string) ($home['division_name'] ?? ''),
                 'temporary_line' => $current === null ? '' : $this->currentView($current)['line'],
             ],
         ]);
+    }
+
+    private function replies(): VerificationReplyService
+    {
+        return new VerificationReplyService(
+            $this->pdo,
+            new User($this->pdo),
+            new UserDivision($this->pdo),
+            new Notification($this->pdo),
+            PhotoStore::uploads()
+        );
     }
 
     /**
