@@ -47,9 +47,29 @@ final class PointLedger extends BaseModel
         }
 
         if ($search !== '') {
-            $where .= ' AND (fu.full_name LIKE :q OR tu.full_name LIKE :q2)';
-            $params['q'] = "%{$search}%";
-            $params['q2'] = "%{$search}%";
+            $where .= ' AND (
+                fu.full_name LIKE :sender_name
+                OR tu.full_name LIKE :recipient_name
+                OR CONCAT(\'TXN-\', pl.id) LIKE :reference
+                OR fp.pool_code LIKE :from_pool_code
+                OR fp.name LIKE :from_pool_name
+                OR tp.pool_code LIKE :to_pool_code
+                OR tp.name LIKE :to_pool_name
+                OR pl.reason LIKE :reason_code
+                OR REPLACE(pl.reason, \'_\', \' \') LIKE :reason_words
+            )';
+            $pattern = "%{$search}%";
+            $params += [
+                'sender_name'    => $pattern,
+                'recipient_name' => $pattern,
+                'reference'      => $pattern,
+                'from_pool_code' => $pattern,
+                'from_pool_name' => $pattern,
+                'to_pool_code'   => $pattern,
+                'to_pool_name'   => $pattern,
+                'reason_code'    => $pattern,
+                'reason_words'   => $pattern,
+            ];
         }
 
         $total = (int) $this->selectValue(
@@ -57,6 +77,8 @@ final class PointLedger extends BaseModel
                FROM point_ledger pl
                LEFT JOIN users fu ON fu.id = pl.from_user_id
                LEFT JOIN users tu ON tu.id = pl.to_user_id
+               LEFT JOIN point_pools fp ON fp.pool_code = pl.from_pool_code
+               LEFT JOIN point_pools tp ON tp.pool_code = pl.to_pool_code
               WHERE {$where}",
             $params
         );
@@ -70,6 +92,8 @@ final class PointLedger extends BaseModel
                FROM point_ledger pl
                LEFT JOIN users fu ON fu.id = pl.from_user_id
                LEFT JOIN users tu ON tu.id = pl.to_user_id
+               LEFT JOIN point_pools fp ON fp.pool_code = pl.from_pool_code
+               LEFT JOIN point_pools tp ON tp.pool_code = pl.to_pool_code
               WHERE {$where}
               ORDER BY pl.created_at DESC",
             $params,
