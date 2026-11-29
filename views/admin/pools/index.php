@@ -22,7 +22,6 @@ include __DIR__ . '/../../../partials/header.php';
     <h1 class="page-header__title">Six-pool accounting</h1>
     <div class="page-header__action actions">
         <a class="btn btn--ghost" href="<?= base_url() ?>/admin/pools/sponsor-ledger">Sponsor Fund Ledger</a>
-        <a class="btn btn--ghost" href="<?= base_url() ?>/admin/ledger">Open ledger</a>
     </div>
 </header>
 
