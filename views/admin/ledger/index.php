@@ -29,8 +29,7 @@ include __DIR__ . '/../../../partials/header.php';
 ?>
 
 <header class="page-header">
-    <h1 class="page-header__title">Global ledger — append-only</h1>
-    <button class="btn btn--ghost page-header__action" disabled title="Export coming soon">Export CSV</button>
+    <h1 class="page-header__title">Global ledger</h1>
 </header>
 
 <ul class="filter-pills">
@@ -63,7 +62,7 @@ include __DIR__ . '/../../../partials/header.php';
             <th>Ref</th>
             <th>Date</th>
             <th>Description</th>
-            <th style="text-align: right">Amount</th>
+            <th class="u-text-right">Amount</th>
         </tr>
     </thead>
     <tbody>
@@ -75,11 +74,11 @@ include __DIR__ . '/../../../partials/header.php';
                     <strong><?= e($entry['title']) ?></strong>
                     <span class="text-muted"><?= e($entry['meta']) ?></span>
                 </td>
-                <td style="text-align: right"<?= $entry['amount_class'] !== '' ? ' class="color-' . e($entry['amount_class']) . '"' : '' ?>>
+                <td class="u-text-right">
                     <?php if ($entry['amount_class'] === 'error'): ?>
                         <span class="u-text-error"><?= e($entry['amount']) ?></span>
                     <?php elseif ($entry['amount_class'] === 'success'): ?>
-                        <span style="color: var(--color-success)"><?= e($entry['amount']) ?></span>
+                        <span class="u-text-success"><?= e($entry['amount']) ?></span>
                     <?php else: ?>
                         <?= e($entry['amount']) ?>
                     <?php endif; ?>

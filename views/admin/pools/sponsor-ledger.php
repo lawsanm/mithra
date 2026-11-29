@@ -12,6 +12,27 @@ declare(strict_types=1);
 $pageTitle = 'Sponsor Fund Ledger';
 $navActive = 'pools';
 
+$stats = [
+    [
+        'label' => 'Total Received',
+        'value' => $summary['totalReceived']['value'],
+        'note'  => $summary['totalReceived']['sub'],
+        'tone'  => 'primary',
+    ],
+    [
+        'label' => 'Outside Sponsor Pool',
+        'value' => $summary['totalUsed']['value'],
+        'note'  => 'Aid allocation and points distributed across the other pools and wallets',
+        'tone'  => 'accent',
+    ],
+    [
+        'label' => 'Sponsor Pool Balance',
+        'value' => $summary['remaining']['value'],
+        'note'  => $summary['remaining']['sub'],
+        'tone'  => 'success',
+    ],
+];
+
 $chrome = 'admin';
 include __DIR__ . '/../../../partials/header.php';
 
@@ -20,30 +41,17 @@ include __DIR__ . '/../../../partials/header.php';
 <header class="page-header">
     <div>
         <h1 class="page-header__title">Sponsor Fund Ledger</h1>
-        <p class="page-intro__meta">Cash → Points conversions · 1:1 ratio · maintenance costs only</p>
+        <p class="page-intro__meta">Offline sponsor contributions recorded at a 1:1 rupee-to-point ratio, with the sponsor’s chosen allocation.</p>
     </div>
     <div class="page-header__action actions">
-        <button class="btn btn--ghost" disabled title="Export coming soon">Export CSV</button>
         <a class="btn btn--ghost" href="<?= base_url() ?>/admin/pools">Back to Pools</a>
     </div>
 </header>
 
 <div class="stat-grid stat-grid--3">
-    <div class="stat-card" style="background-color: var(--color-info-tint);">
-        <span class="stat-card__label stat-card__label--caps">Total Received</span>
-        <strong class="stat-card__value stat-card__value--primary"><?= e($summary['totalReceived']['value']) ?></strong>
-        <span class="stat-card__note"><?= e($summary['totalReceived']['sub']) ?></span>
-    </div>
-    <div class="stat-card" style="background-color: var(--color-accent-tint);">
-        <span class="stat-card__label stat-card__label--caps">Total Used</span>
-        <strong class="stat-card__value" style="color: var(--color-accent-text);"><?= e($summary['totalUsed']['value']) ?></strong>
-        <span class="stat-card__note"><?= e($summary['totalUsed']['sub']) ?></span>
-    </div>
-    <div class="stat-card" style="background-color: var(--color-success-tint);">
-        <span class="stat-card__label stat-card__label--caps">Remaining Balance</span>
-        <strong class="stat-card__value u-text-success"><?= e($summary['remaining']['value']) ?></strong>
-        <span class="stat-card__note"><?= e($summary['remaining']['sub']) ?></span>
-    </div>
+    <?php foreach ($stats as $stat): ?>
+        <?php $statTone = ''; include __DIR__ . '/../../../partials/stat-card.php'; ?>
+    <?php endforeach; ?>
 </div>
 
 <h2 class="section__title">Contributions received</h2>
@@ -73,7 +81,7 @@ include __DIR__ . '/../../../partials/header.php';
                     <tr>
                         <td><?= e($row['date']) ?></td>
                         <td><strong><?= e($row['sponsor']) ?></strong></td>
-                        <td><span style="font-family: monospace; font-size: var(--text-ui-caption);"><?= e($row['ref']) ?></span></td>
+                        <td><?= e($row['ref']) ?></td>
                         <td><span class="badge badge--info"><?= e($row['category']) ?></span></td>
                         <td><?= e($row['cash']) ?></td>
                         <td><strong class="u-text-success"><?= e($row['pts']) ?></strong></td>
