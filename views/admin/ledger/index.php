@@ -8,7 +8,7 @@ declare(strict_types=1);
  * @var array  $filters     label, slug, active(bool)
  * @var array  $entries     ref, date, title, meta, amount, amount_class
  * @var string $filter      the active reason group ('' for all)
- * @var string $search      member name search
+ * @var string $search      search across members, transaction references, pools and reasons
  * @var int    $page
  * @var bool   $hasNextPage
  */
@@ -47,7 +47,7 @@ include __DIR__ . '/../../../partials/header.php';
 <form class="field-row" method="get" action="<?= base_url() ?>/admin/ledger" role="search" novalidate>
     <input type="hidden" name="filter" value="<?= e($filter) ?>">
     <div class="field">
-        <input class="input" type="search" name="q" placeholder="Search by member name" aria-label="Search by member name" value="<?= e($search) ?>">
+        <input class="input" type="search" name="q" placeholder="Search member, transaction ref, pool or reason" aria-label="Search member, transaction reference, pool or reason" value="<?= e($search) ?>">
     </div>
     <button class="btn btn--ghost" type="submit">Search</button>
 </form>
