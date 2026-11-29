@@ -18,7 +18,6 @@ include __DIR__ . '/../../../partials/header.php';
 
 <header class="page-header">
     <h1 class="page-header__title">Point Policies</h1>
-    <button class="btn btn--primary page-header__action" disabled title="Policy editing coming soon">Edit policies</button>
 </header>
 <p class="page-intro__meta">Rules that govern how points are earned, held and deducted · points are a closed-platform credit — never cash</p>
 
@@ -34,10 +33,6 @@ include __DIR__ . '/../../../partials/header.php';
             <?php endforeach; ?>
         </div>
     <?php endforeach; ?>
-</div>
-
-<div class="notice notice--warning notice--full">
-    ★ Policy changes take effect at the next nightly invariant check and are recorded in the global ledger audit log. Existing bookings keep the policy they were created under.
 </div>
 
 <?php include __DIR__ . '/../../../partials/footer.php'; ?>
