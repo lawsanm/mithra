@@ -39,6 +39,36 @@ final class Wallet extends BaseModel
         );
     }
 
+    /** Sum every cached wallet balance, including locked moderator bonds. */
+    public function totalCachedBalance(): int
+    {
+        return (int) $this->selectValue('SELECT COALESCE(SUM(balance), 0) FROM member_wallets');
+    }
+
+    /** Count user wallets whose cached total differs from their net ledger movements. */
+    public function ledgerMismatchCount(): int
+    {
+        return (int) $this->selectValue(
+            'SELECT COUNT(*)
+               FROM users u
+          LEFT JOIN member_wallets mw ON mw.user_id = u.id
+          LEFT JOIN (
+                    SELECT movements.member_id, SUM(movements.delta) AS ledger_balance
+                      FROM (
+                            SELECT to_user_id AS member_id, CAST(amount AS SIGNED) AS delta
+                              FROM point_ledger
+                             WHERE to_user_id IS NOT NULL
+                            UNION ALL
+                            SELECT from_user_id AS member_id, -CAST(amount AS SIGNED) AS delta
+                              FROM point_ledger
+                             WHERE from_user_id IS NOT NULL
+                           ) movements
+                     GROUP BY movements.member_id
+                   ) ledger ON ledger.member_id = u.id
+              WHERE COALESCE(mw.balance, 0) <> COALESCE(ledger.ledger_balance, 0)'
+        );
+    }
+
     public function escrow(int $memberId): int
     {
         return (int) $this->selectValue(

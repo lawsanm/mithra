@@ -25,6 +25,16 @@ final class PointLedger extends BaseModel
         );
     }
 
+    /** Total points created by entries whose source side is empty. */
+    public function totalCreated(): int
+    {
+        return (int) $this->selectValue(
+            'SELECT COALESCE(SUM(amount), 0)
+               FROM point_ledger
+              WHERE from_pool_code IS NULL AND from_user_id IS NULL'
+        );
+    }
+
     /** Filter pill => the ledger reasons it covers (Plan §7.3). */
     public const GROUPS = [
         'escrow'  => ['rental_charge', 'buffer_hold', 'buffer_refund', 'rental_payout', 'booking_refund'],
