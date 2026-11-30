@@ -37,6 +37,18 @@ final class User extends BaseModel
         return (int) $this->selectValue("SELECT COUNT(*) FROM users u JOIN roles r ON r.id = u.role_id WHERE r.code = 'sponsor_liaison' AND u.status = 'active'");
     }
 
+    /** @return list<int> Active Sponsor Liaison account IDs. */
+    public function activeLiaisonIds(): array
+    {
+        return $this->selectIds(
+            "SELECT u.id
+               FROM users u
+               JOIN roles r ON r.id = u.role_id
+              WHERE r.code = 'sponsor_liaison' AND u.status = 'active'
+              ORDER BY u.id"
+        );
+    }
+
     public function assignLiaisonRole(int $id, bool $grant): void
     {
         $this->execute('UPDATE users u JOIN roles r ON r.code = :role SET u.role_id = r.id WHERE u.id = :id', ['id' => $id, 'role' => $grant ? 'sponsor_liaison' : 'member']);

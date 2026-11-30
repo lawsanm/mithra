@@ -234,6 +234,21 @@ final class AdminController extends Controller
         $this->redirect('/admin/categories');
     }
 
+    /** POST /admin/pools/reserve/notify-liaison. */
+    public function notifyReserveLiaison(): void
+    {
+        $this->attempt(
+            fn (): string => (new AdminPoolService(
+                $this->pdo,
+                new PointPool($this->pdo),
+                new User($this->pdo),
+                new Notification($this->pdo)
+            ))->notifyLiaisons(),
+            '/admin/pools/reserve',
+            ['Sponsor Liaison unavailable', 'Return to reserve management and try again.']
+        );
+    }
+
     /** POST /admin/moderators/candidates. */
     public function createModeratorNomination(): void
     {
