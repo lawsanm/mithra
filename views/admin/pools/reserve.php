@@ -30,9 +30,13 @@ include __DIR__ . '/../../../partials/header.php';
 
 <header class="page-header">
     <h1 class="page-header__title">Reserve Pool &amp; shortfall covers</h1>
-    <?php // Needs the notification module (4.6) to send; shown so the §7.7 hand-off is visible. ?>
-    <span class="preview-action page-header__action"><button type="button" disabled class="btn btn--primary">Notify Sponsor Liaison</button><span class="demo-note">Not available in this demo</span></span>
+    <form class="page-header__action" method="post" action="<?= base_url() ?>/admin/pools/reserve/notify-liaison" novalidate>
+        <?= csrf_field() ?>
+        <button type="submit" class="btn btn--primary">Notify Sponsor Liaison</button>
+    </form>
 </header>
+
+<?php include __DIR__ . '/../../../partials/flash.php'; ?>
 
 <div class="stat-grid stat-grid--3">
     <?php foreach ($stats as $stat): ?>
