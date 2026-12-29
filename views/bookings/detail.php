@@ -295,6 +295,7 @@ include __DIR__ . '/../../partials/header.php';
                 <form method="post" action="<?= base_url() ?>/damage-claims/<?= e((string) $claim['id']) ?>/sign-off"
                     data-confirm="Sign the resolution? When both of you have signed, the recorded points move and the booking closes." novalidate>
                     <?= csrf_field() ?>
+                    <input type="hidden" name="penalty" value="<?= e((string) $claim['resolution']['penalty']) ?>">
                     <button class="btn btn--primary" type="submit">I agree with this resolution</button>
                 </form>
             <?php endif; ?>

@@ -18,6 +18,8 @@ final class DisasterContributionService
 
     public const KINDS = ['cash', 'goods'];
     public const OUTCOMES = ['received', 'partial', 'none'];
+    public const PROOF_FOLDER = 'disaster-proofs';
+    public const MAX_PROOFS = 3;
 
     public function __construct(
         private PDO $pdo,

@@ -69,6 +69,7 @@ jobs:
           php tests/trust.php
           php tests/ratings.php
           php tests/disputes.php
+          php tests/moderator-cases.php
           php tests/gifts.php
           php tests/aid-grants.php
           php tests/notifications.php

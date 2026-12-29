@@ -183,4 +183,153 @@ final class AidGrant extends BaseModel
             ['id' => $id, 'member' => $memberId]
         ) === 1;
     }
+
+    // ── The moderator's side ────────────────────────────────────────────────
+
+    /** Requests per page of the moderator's queue. */
+    public const PER_PAGE = 20;
+
+    /**
+     * One page of a division's requests: '' for all, or 'awaiting', 'vouched'
+     * or 'rejected'. The oldest waiting request comes first.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function queueForDivision(int $divisionId, string $state, int $page, int $perPage = self::PER_PAGE): array
+    {
+        return $this->selectPage(
+            'SELECT g.id, g.member_id, g.requested_amount, g.purpose, g.status, g.vouched_at, g.liaison_id,
+                    g.created_at, u.full_name AS member_name
+               FROM aid_grants g JOIN users u ON u.id = g.member_id
+              WHERE g.gn_division_id = :division AND ' . self::queueFilter($state) . '
+              ORDER BY ' . self::queueFilter('awaiting') . ' DESC,
+                       IF(' . self::queueFilter('awaiting') . ', g.created_at, NULL) ASC, g.created_at DESC, g.id DESC',
+            ['division' => $divisionId],
+            $page,
+            $perPage
+        );
+    }
+
+    public function countForDivision(int $divisionId, string $state): int
+    {
+        return (int) $this->selectValue(
+            'SELECT COUNT(*) FROM aid_grants g WHERE g.gn_division_id = :division AND ' . self::queueFilter($state),
+            ['division' => $divisionId]
+        );
+    }
+
+    /** A queue filter as a fixed condition; no input ever reaches the SQL. */
+    private static function queueFilter(string $state): string
+    {
+        return match ($state) {
+            'awaiting' => "(g.status = 'requested' OR (g.status = 'info_requested' AND g.vouched_at IS NULL))",
+            'vouched'  => "(g.vouched_at IS NOT NULL AND g.status NOT IN ('rejected_moderator','rejected_liaison'))",
+            'rejected' => "(g.status IN ('rejected_moderator','rejected_liaison'))",
+            default    => '(1 = 1)',
+        };
+    }
+
+    /**
+     * One request with what the moderator weighs it on, or null when it is not
+     * in this division.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function findInDivision(int $id, int $divisionId): ?array
+    {
+        return $this->selectOne(
+            'SELECT g.id, g.member_id, g.gn_division_id, g.requested_amount, g.approved_amount, g.purpose, g.details,
+                    g.evidence_path, g.evidence_photos, g.status, g.info_request, g.member_reply, g.decision_reason,
+                    g.moderator_vouch, g.vouched_at, g.liaison_id, g.created_at,
+                    u.full_name AS member_name, u.trust_score, u.address AS member_address,
+                    dm.address AS moderator_address
+               FROM aid_grants g
+               JOIN users u        ON u.id = g.member_id
+               JOIN gn_divisions d ON d.id = g.gn_division_id
+          LEFT JOIN users dm       ON dm.id = d.moderator_id
+              WHERE g.id = :id AND g.gn_division_id = :division',
+            ['id' => $id, 'division' => $divisionId]
+        );
+    }
+
+    /** Lock one of a division's requests before a decision reads it. */
+    public function lockInDivision(int $id, int $divisionId): bool
+    {
+        return $this->selectOne(
+            'SELECT id FROM aid_grants WHERE id = :id AND gn_division_id = :division FOR UPDATE',
+            ['id' => $id, 'division' => $divisionId]
+        ) !== null;
+    }
+
+    /**
+     * Other live requests from the same address — two members of one household
+     * may be asking for the same thing (Plan §19).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function liveFromAddress(string $address, int $divisionId, int $exceptId): array
+    {
+        $params = ['address' => $address, 'division' => $divisionId, 'except' => $exceptId];
+
+        return $this->select(
+            'SELECT g.id, g.purpose, g.requested_amount, u.full_name AS member_name
+               FROM aid_grants g JOIN users u ON u.id = g.member_id
+              WHERE g.gn_division_id = :division AND g.id <> :except
+                AND LOWER(TRIM(u.address)) = LOWER(TRIM(:address))
+                AND g.status IN ' . self::inList('state', self::LIVE_STATES, $params) . '
+              ORDER BY g.created_at DESC LIMIT 5',
+            $params
+        );
+    }
+
+    public function vouch(int $id, int $moderatorId, string $comment): bool
+    {
+        return $this->execute(
+            "UPDATE aid_grants
+                SET status = 'vouched', moderator_id = :moderator, moderator_vouch = :comment, vouched_at = NOW()
+              WHERE id = :id AND status = 'requested'",
+            ['moderator' => $moderatorId, 'comment' => $comment, 'id' => $id]
+        ) === 1;
+    }
+
+    public function rejectByModerator(int $id, int $moderatorId, string $reason): bool
+    {
+        return $this->execute(
+            "UPDATE aid_grants
+                SET status = 'rejected_moderator', moderator_id = :moderator, decision_reason = :reason
+              WHERE id = :id AND vouched_at IS NULL AND status IN ('requested','info_requested')",
+            ['moderator' => $moderatorId, 'reason' => $reason, 'id' => $id]
+        ) === 1;
+    }
+
+    /** Ask the member something before any vouch; a new question clears the last answer. */
+    public function askBeforeVouch(int $id, string $question): bool
+    {
+        return $this->execute(
+            "UPDATE aid_grants
+                SET status = 'info_requested', info_request = :question, member_reply = NULL
+              WHERE id = :id AND vouched_at IS NULL AND status IN ('requested','info_requested')",
+            ['question' => $question, 'id' => $id]
+        ) === 1;
+    }
+
+    public function amendVouch(int $id, string $comment): void
+    {
+        $this->execute(
+            "UPDATE aid_grants SET moderator_vouch = :comment
+              WHERE id = :id AND status = 'vouched' AND liaison_id IS NULL",
+            ['comment' => $comment, 'id' => $id]
+        );
+    }
+
+    /** Take a vouch back; the request waits for the moderator again. */
+    public function withdrawVouch(int $id): bool
+    {
+        return $this->execute(
+            "UPDATE aid_grants
+                SET status = 'requested', moderator_id = NULL, moderator_vouch = NULL, vouched_at = NULL
+              WHERE id = :id AND status = 'vouched' AND liaison_id IS NULL",
+            ['id' => $id]
+        ) === 1;
+    }
 }

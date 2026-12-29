@@ -20,6 +20,7 @@ const CONTROLLER_SCREENS = [
     'notifications/index'         => ['NotificationController', 'index'],
     'sponsor/notifications/index' => ['NotificationController', 'index'],
     'gifts/index'                 => ['GiftController', 'index'],
+    'moderator/aid-vouching/index' => ['AidVouchingController', 'index'],
     'aid-grants/show'             => ['AidGrantController', 'show'],
     'donations/index'             => ['DonationController', 'show'],
     'donations/handover'          => ['DonationController', 'handover'],
@@ -124,7 +125,7 @@ try {
 
     // Newly persisted contribution IDs must work on both sides of the same event.
     $eventId = (int) $pdo->query('SELECT id FROM disaster_events WHERE gn_division_id = 1 ORDER BY id DESC LIMIT 1')->fetchColumn();
-    $pdo->prepare("INSERT INTO disaster_contributions (disaster_event_id, sponsor_id, description, estimated_value, verified_by, contribution_kind, status)
+    $pdo->prepare("INSERT INTO disaster_contributions (disaster_event_id, sponsor_id, description, estimated_value, recorded_by, contribution_kind, status)
                    VALUES (?, 1, 'Dynamic relief contribution', 1234, 5, 'goods', 'awaiting')")->execute([$eventId]);
     $id = (string) $pdo->lastInsertId();
     foreach ([[5, 'sponsor_liaison', 'sponsor-liaison/disasters/contributions/show'],

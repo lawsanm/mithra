@@ -221,13 +221,16 @@ final class DamageClaimService
      * have, the recorded points move — the Reserve covers any shortfall — and
      * the booking closes (§10.5). Refusing is a dispute instead (Plan 3.6).
      *
+     * The moderator may amend an unsigned resolution, so a member signs the
+     * penalty their page showed; anything else is refused.
+     *
      * @throws ValidationException|RecordNotFoundException|AccessDeniedException
      *
      * @return bool whether this sign-off closed the claim
      */
-    public function signOff(int $claimId, int $memberId): bool
+    public function signOff(int $claimId, int $memberId, string $shownPenalty): bool
     {
-        return Database::transaction($this->pdo, function () use ($claimId, $memberId): bool {
+        return Database::transaction($this->pdo, function () use ($claimId, $memberId, $shownPenalty): bool {
             [$claim, $booking, $side] = $this->lockedFor($claimId, $memberId);
 
             if ($claim['status'] !== 'pending_moderator' || $claim['resolution_id'] === null || $claim['met_at'] === null) {
@@ -236,6 +239,10 @@ final class DamageClaimService
 
             if ($claim[$side . '_signoff_at'] !== null) {
                 throw ValidationException::field('form', 'You have already signed this resolution.');
+            }
+
+            if ($shownPenalty !== (string) $claim['penalty_points']) {
+                throw ValidationException::field('form', 'The moderator changed this resolution. Read it again before you sign.');
             }
 
             $this->claims->signOff((int) $claim['resolution_id'], $side);

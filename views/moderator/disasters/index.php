@@ -12,7 +12,7 @@ declare(strict_types=1);
  * @var int        $page        current page
  * @var bool       $hasNextPage whether another page follows
  * @var array      $reports     every disaster in the division: id, title, period, active
- * @var array      $requests   aid requests awaiting a vouch: id, initials, name, meta
+ * @var array      $requests   aid requests awaiting a vouch: initials, title, meta, awaiting, href
  */
 
 $disaster    = $disaster ?? null;
@@ -141,14 +141,10 @@ $reliefUrl = base_url() . '/moderator/disasters/relief';
                 <li class="list-row">
                     <span class="avatar avatar--md"><?= e($request['initials']) ?></span>
                     <div class="list-row__body">
-                        <span class="list-row__title"><?= e($request['name']) ?></span>
+                        <span class="list-row__title"><?= e($request['title']) ?></span>
                         <span class="list-row__meta"><?= e($request['meta']) ?></span>
                     </div>
-                    <a class="btn btn--ghost" href="<?= base_url() ?>/aid-grants/<?= rawurlencode($request['id']) ?>">View request</a>
-                    <div data-demo-form>
-                        <p class="demo-note">Preview only. Saving is not available yet.</p>
-                        <button class="btn btn--primary" type="submit" disabled>Vouch</button>
-                    </div>
+                    <a class="btn btn--primary" href="<?= e($request['href']) ?>"><?= $request['awaiting'] ? 'Vouch' : 'Open' ?></a>
                 </li>
             <?php endforeach; ?>
         </ul>

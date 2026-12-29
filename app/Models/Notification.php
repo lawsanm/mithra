@@ -24,11 +24,14 @@ final class Notification extends BaseModel
         'bookings'  => [
             'booking_requested', 'booking_accepted', 'booking_declined', 'booking_cancelled', 'booking_auto_cancelled',
             'handover_ready', 'handover_complete', 'return_started', 'return_due', 'return_overdue', 'booking_completed',
-            'claim_raised', 'dispute_opened', 'dispute_ruled',
+            'claim_raised', 'case_info_requested', 'case_resolution', 'dispute_opened', 'dispute_ruled',
             'donation_requested', 'donation_selected', 'donation_declined', 'donation_withdrawn', 'donation_confirm',
             'donation_completed',
         ],
-        'gifts-aid' => ['gift_received', 'gift_pattern', 'aid_grant_requested', 'aid_grant_vouched', 'aid_grant_approved'],
+        'gifts-aid' => [
+            'gift_received', 'gift_pattern', 'aid_grant_requested', 'aid_grant_question', 'aid_grant_vouched',
+            'aid_grant_rejected', 'aid_grant_approved',
+        ],
         'system'    => [
             'listing_approved', 'listing_adjusted', 'listing_rejected', 'account_notice',
             'community_application', 'community_approved', 'community_rejected', 'community_expiring',
