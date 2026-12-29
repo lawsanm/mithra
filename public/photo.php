@@ -18,6 +18,8 @@ declare(strict_types=1);
  *   damage-evidence/
  *   aid-evidence/        the member, their division's moderator, the Sponsor
  *                        Liaison, the Admin (Plan §12)
+ *   disaster-proofs/     the division's moderator, the Sponsor Liaison, the
+ *                        Admin (Plan §14.3)
  *   item-photos/         any signed-in account, while the listing is live
  *
  * plus anything in the asking member's own half-finished create wizard.
@@ -110,6 +112,14 @@ function photo_is_visible(string $path, int $userId, string $role): bool
     if ($folder === 'aid-evidence') {
         return photo_viewer_allowed(
             (new AidGrant($pdo))->evidenceViewers($path),
+            $userId,
+            in_array($role, ['admin', 'sponsor_liaison'], true)
+        );
+    }
+
+    if ($folder === DisasterContributionService::PROOF_FOLDER) {
+        return photo_viewer_allowed(
+            (new DisasterContribution($pdo))->proofViewers($path),
             $userId,
             in_array($role, ['admin', 'sponsor_liaison'], true)
         );

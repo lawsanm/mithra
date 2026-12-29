@@ -3,13 +3,14 @@
 declare(strict_types=1);
 
 /**
- * Aid vouching queue — disaster relief aid requests waiting on this moderator's
- * vouch. Vouching is a state change, so each row posts its own form; the
- * service behind it belongs to the aid grant module.
+ * Aid vouching queue — aid requests in this moderator's division. Each opens on
+ * its own page, where the moderator vouches, asks or rejects.
  *
- * @var array  $filters       pills: label, state, active
+ * @var string $state         selected status filter
  * @var string $filterSummary count line at the end of the filter bar
- * @var array  $requests      rows: id, title, meta, status, status_label, vouchable
+ * @var array  $requests      rows: title, meta, status, status_label, awaiting, href
+ * @var int    $page
+ * @var bool   $hasNextPage
  */
 
 $pageTitle = 'Aid vouching';
@@ -30,19 +31,11 @@ include __DIR__ . '/../../../partials/header.php';
     <h1 class="page-header__title">Aid vouching</h1>
 </header>
 
-<div class="filter-bar">
-    <ul class="filter-pills">
-        <?php foreach ($filters as $filter): ?>
-            <li>
-                <a class="pill<?= $filter['active'] ? ' pill--active' : '' ?>"
-                   href="<?= base_url() ?>/moderator/aid-vouching<?= $filter['state'] === '' ? '' : '?status=' . rawurlencode($filter['state']) ?>"
-                   <?= $filter['active'] ? 'aria-current="true"' : '' ?>
-                ><?= e($filter['label']) ?></a>
-            </li>
-        <?php endforeach; ?>
-    </ul>
-    <span class="filter-bar__count"><?= e($filterSummary) ?></span>
-</div>
+<?php
+$filterLabels = ['' => 'All', 'awaiting' => 'Awaiting vouch', 'vouched' => 'Vouched', 'rejected' => 'Rejected'];
+$filterPath   = '/moderator/aid-vouching';
+include __DIR__ . '/../../../partials/queue-filters.php';
+?>
 
 <?php if ($requests === []): ?>
     <div class="empty-state">
@@ -64,16 +57,15 @@ include __DIR__ . '/../../../partials/header.php';
                     <span class="list-row__meta"><?= e($request['meta']) ?></span>
                 </div>
                 <span class="badge badge--<?= e($request['status']) ?>"><?= e($request['status_label']) ?></span>
-                <a class="btn btn--ghost" href="<?= base_url() ?>/aid-grants/<?= rawurlencode($request['id']) ?>">View request</a>
-                <?php if ($request['vouchable']): ?>
-                    <div data-demo-form>
-                        <p class="demo-note">Preview only. Saving is not available yet.</p>
-                        <button class="btn btn--primary" type="submit" disabled>Vouch</button>
-                    </div>
-                <?php endif; ?>
+                <a class="btn btn--ghost" href="<?= e($request['href']) ?>"><?= $request['awaiting'] ? 'Vouch' : 'Open' ?></a>
             </li>
         <?php endforeach; ?>
     </ul>
+
+    <?php
+    $pageUrl = static fn (int $target): string => base_url() . $filterPath . '?' . http_build_query(['status' => $state, 'page' => $target]);
+    include __DIR__ . '/../../../partials/pager.php';
+    ?>
 <?php endif; ?>
 
 <?php include __DIR__ . '/../../../partials/footer.php'; ?>

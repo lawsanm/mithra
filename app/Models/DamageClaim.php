@@ -24,23 +24,106 @@ final class DamageClaim extends BaseModel
         return in_array($to, self::TRANSITIONS[$from] ?? [], true);
     }
 
-    public function forDivision(int $divisionId): array
+    /** Damage cases per page of the moderator's list. */
+    public const PER_PAGE = 20;
+
+    /** Moderator list filter => the claim statuses it covers; '' is every status. */
+    public const CASE_STATES = [
+        ''          => ['open', 'awaiting_borrower', 'pending_moderator', 'resolved', 'closed', 'escalated'],
+        'open'      => ['open', 'awaiting_borrower', 'pending_moderator'],
+        'resolved'  => ['resolved', 'closed'],
+        'escalated' => ['escalated'],
+    ];
+
+    /**
+     * One page of a division's damage cases, newest first.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function casesInDivision(int $divisionId, string $state, int $page, int $perPage = self::PER_PAGE): array
     {
-        return $this->select(
-            'SELECT c.id, c.severity, c.description, c.status, c.created_at,
-                    b.borrower_id, b.lender_id, b.moderator_involved,
-                    i.title AS item_title, lender.full_name AS lender_name, borrower.full_name AS borrower_name,
-                    JSON_UNQUOTE(JSON_EXTRACT(i.photos, \'$[0]\')) AS photo,
-                    r.notes, r.met_at, r.lender_signoff_at, r.borrower_signoff_at, r.closed_at,
-                    m.full_name AS moderator_name
-               FROM damage_claims c JOIN bookings b ON b.id = c.booking_id
-               JOIN items i ON i.id = b.item_id
-               JOIN users lender ON lender.id = b.lender_id
+        $params = ['division' => $divisionId];
+
+        return $this->selectPage(
+            'SELECT c.id, c.severity, c.status, c.created_at, i.title AS item_title,
+                    lender.full_name AS lender_name, borrower.full_name AS borrower_name,
+                    JSON_UNQUOTE(JSON_EXTRACT(i.photos, \'$[0]\')) AS photo, r.met_at
+               FROM damage_claims c
+               JOIN bookings b     ON b.id = c.booking_id
+               JOIN items i        ON i.id = b.item_id
+               JOIN users lender   ON lender.id = b.lender_id
                JOIN users borrower ON borrower.id = b.borrower_id
           LEFT JOIN moderator_resolutions r ON r.damage_claim_id = c.id
-          LEFT JOIN users m ON m.id = r.moderator_id
-              WHERE i.gn_division_id = :division ORDER BY c.created_at DESC, c.id DESC',
+              WHERE i.gn_division_id = :division AND c.status IN ' . self::inList('state', self::CASE_STATES[$state], $params) . '
+              ORDER BY c.created_at DESC, c.id DESC',
+            $params,
+            $page,
+            $perPage
+        );
+    }
+
+    public function countInDivision(int $divisionId, string $state): int
+    {
+        $params = ['division' => $divisionId];
+
+        return (int) $this->selectValue(
+            'SELECT COUNT(*)
+               FROM damage_claims c
+               JOIN bookings b ON b.id = c.booking_id
+               JOIN items i    ON i.id = b.item_id
+              WHERE i.gn_division_id = :division AND c.status IN ' . self::inList('state', self::CASE_STATES[$state], $params),
+            $params
+        );
+    }
+
+    /** Open cases whose recorded resolution still waits for a signature. */
+    public function countAwaitingSignature(int $divisionId): int
+    {
+        return (int) $this->selectValue(
+            "SELECT COUNT(*)
+               FROM damage_claims c
+               JOIN bookings b ON b.id = c.booking_id
+               JOIN items i    ON i.id = b.item_id
+               JOIN moderator_resolutions r ON r.damage_claim_id = c.id
+              WHERE i.gn_division_id = :division AND c.status = 'pending_moderator' AND r.met_at IS NOT NULL",
             ['division' => $divisionId]
+        );
+    }
+
+    /**
+     * Everything the moderator needs to mediate one case, or null when it is
+     * not in this division.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function findCase(int $id, int $divisionId): ?array
+    {
+        return $this->selectOne(
+            'SELECT c.id, c.booking_id, c.severity, c.description, c.proposed_penalty, c.evidence_path,
+                    c.evidence_photos, c.borrower_response, c.responded_at, c.status, c.created_at,
+                    b.lender_id, b.borrower_id, i.title AS item_title, i.declared_value,
+                    lender.full_name AS lender_name, lender.trust_score AS lender_trust,
+                    borrower.full_name AS borrower_name, borrower.trust_score AS borrower_trust,
+                    h.handover_at, h.lender_photos AS handover_lender_photos, h.borrower_photos AS handover_borrower_photos,
+                    h.lender_notes AS handover_lender_notes, h.borrower_notes AS handover_borrower_notes,
+                    rr.return_at, rr.lender_photos AS return_lender_photos, rr.borrower_photos AS return_borrower_photos,
+                    rr.lender_notes AS return_lender_notes, rr.borrower_notes AS return_borrower_notes,
+                    r.id AS resolution_id, r.outcome_category, r.penalty_points, r.notes, r.met_at,
+                    r.lender_signoff_at, r.borrower_signoff_at, r.closed_at,
+                    COALESCE(m.full_name, dm.full_name) AS moderator_name
+               FROM damage_claims c
+               JOIN bookings b     ON b.id = c.booking_id
+               JOIN items i        ON i.id = b.item_id
+               JOIN gn_divisions d ON d.id = i.gn_division_id
+               JOIN users lender   ON lender.id = b.lender_id
+               JOIN users borrower ON borrower.id = b.borrower_id
+          LEFT JOIN handover_records h ON h.booking_id = b.id
+          LEFT JOIN return_records rr  ON rr.booking_id = b.id
+          LEFT JOIN moderator_resolutions r ON r.damage_claim_id = c.id
+          LEFT JOIN users m  ON m.id = r.moderator_id
+          LEFT JOIN users dm ON dm.id = d.moderator_id
+              WHERE c.id = :id AND i.gn_division_id = :division',
+            ['id' => $id, 'division' => $divisionId]
         );
     }
 

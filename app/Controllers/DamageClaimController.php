@@ -88,7 +88,7 @@ final class DamageClaimController extends Controller
     public function signOff(int $id): void
     {
         $this->act($id, function (DamageClaimService $claims) use ($id): string {
-            return $claims->signOff($id, $this->userId())
+            return $claims->signOff($id, $this->userId(), $this->posted('penalty'))
                 ? 'Both of you signed. The resolution is settled and the booking is complete.'
                 : 'Signed. Waiting for the other member to sign.';
         });

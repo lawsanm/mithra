@@ -118,7 +118,13 @@ final class DisasterContribution extends BaseModel
                     received_value = :value, received_on = :received_on,
                     ack_reference = :ack_reference, confirmed_at = CURRENT_TIMESTAMP
               WHERE id = :id',
-            $confirmation + ['id' => $id]
+            [
+                'description'   => $confirmation['description'],
+                'value'         => $confirmation['value'],
+                'received_on'   => $confirmation['received_on'],
+                'ack_reference' => $confirmation['ack_reference'],
+                'id'            => $id,
+            ]
         );
     }
 
@@ -175,6 +181,40 @@ final class DisasterContribution extends BaseModel
               WHERE id = :relief AND disaster_event_id = :event AND moderator_id = :moderator',
             ['relief' => $reliefId, 'event' => $eventId, 'moderator' => $moderatorId]
         ) === 1;
+    }
+
+    /** @return list<array<string, mixed>> relief this moderator recorded in one disaster, to link to a contribution */
+    public function reliefOptions(int $eventId, int $moderatorId): array
+    {
+        return $this->select(
+            'SELECT id, description, distributed_on FROM disaster_relief_records
+              WHERE disaster_event_id = :event AND moderator_id = :moderator
+              ORDER BY distributed_on DESC, id DESC LIMIT 100',
+            ['event' => $eventId, 'moderator' => $moderatorId]
+        );
+    }
+
+    /**
+     * Whose division a stored proof belongs to (the Sponsor Liaison and the
+     * Admin are checked by role). Null when no contribution carries the path.
+     *
+     * @return list<int>|null
+     */
+    public function proofViewers(string $path): ?array
+    {
+        $row = $this->selectOne(
+            "SELECT d.moderator_id
+               FROM disaster_contributions c
+               JOIN disaster_events de ON de.id = c.disaster_event_id
+               JOIN gn_divisions d     ON d.id = de.gn_division_id
+          LEFT JOIN disaster_contribution_confirmations f ON f.contribution_id = c.id
+              WHERE JSON_CONTAINS(COALESCE(c.sponsor_proof, '[]'), JSON_QUOTE(:sponsor))
+                 OR JSON_CONTAINS(COALESCE(f.proof_files, '[]'), JSON_QUOTE(:moderator))
+              LIMIT 1",
+            ['sponsor' => $path, 'moderator' => $path]
+        );
+
+        return $row === null ? null : self::ids($row);
     }
 
     /** @return list<array<string, mixed>> */

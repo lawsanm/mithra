@@ -2,7 +2,10 @@
 
 declare(strict_types=1);
 
-/** Read-only contribution records. Submission/confirmation actions remain disabled. */
+/**
+ * Contribution records for the Liaison (read-only for now) and the Moderator,
+ * who confirms what arrived. The rules live in DisasterContributionService.
+ */
 final class DisasterContributionController extends Controller
 {
     private const LABELS = ['awaiting' => 'Awaiting Moderator', 'ready' => 'Ready to verify', 'queried' => 'Queried', 'verified' => 'Verified', 'rejected' => 'Rejected'];
@@ -34,6 +37,66 @@ final class DisasterContributionController extends Controller
             return;
         }
         $this->render($view, $data + ['id' => $id]);
+    }
+
+    /**
+     * POST /moderator/disasters/contributions/{id}/confirm — the Moderator's
+     * account of what arrived. Proof is stored first and removed again when
+     * the confirmation is refused.
+     */
+    public function confirm(int $id): void
+    {
+        $store  = PhotoStore::uploads();
+        $stored = [];
+
+        try {
+            $stored = $store->storeMany(uploaded_files('moderator_proof'), DisasterContributionService::PROOF_FOLDER, 'proof_files', DisasterContributionService::MAX_PROOFS);
+            $this->service()->confirm($this->userId(), $id, ['proof_files' => $stored] + $_POST);
+        } catch (ValidationException $exception) {
+            $store->delete(...$stored);
+            $this->renderRefused($id, $exception->errors());
+            return;
+        } catch (RecordNotFoundException | AccessDeniedException) {
+            $store->delete(...$stored);
+            $this->notice(404, 'Record not found', 'Choose an existing contribution from the list.');
+            return;
+        } catch (Throwable $exception) {
+            $store->delete(...$stored);
+            throw $exception;
+        }
+
+        $this->flash('Confirmation sent. The Sponsor Liaison will check both accounts.');
+        $this->redirect('/moderator/disasters/contributions');
+    }
+
+    /** The confirmation form again, with what was typed. Files must be chosen again. */
+    private function renderRefused(int $id, array $errors): void
+    {
+        $division = (new GnDivision($this->pdo))->moderatedBy($this->userId());
+        $row = (new DisasterContribution($this->pdo))->findWithEvent($id);
+        if ($row === null || (int) $row['gn_division_id'] !== $division) {
+            $this->notice(404, 'Record not found', 'Choose an existing contribution from the list.');
+            return;
+        }
+        http_response_code(422);
+        $typed = (new Validator($_POST))->values();
+        $linked = is_array($_POST['relief_record_ids'] ?? null) ? array_filter($_POST['relief_record_ids'], 'is_string') : [];
+        $data = $this->confirmation($row + ['created_at' => $row['recorded_at'], 'event_name' => ''], $linked);
+        $data['draft'] = array_intersect_key($typed, $data['draft']) + $data['draft'];
+        $this->render('moderator/disasters/contributions/confirm', ['id' => $id, 'errors' => $errors] + $data);
+    }
+
+    private function service(): DisasterContributionService
+    {
+        return new DisasterContributionService(
+            $this->pdo,
+            new DisasterContribution($this->pdo),
+            new DisasterEvent($this->pdo),
+            new Sponsor($this->pdo),
+            new GnDivision($this->pdo),
+            new User($this->pdo),
+            new Notification($this->pdo)
+        );
     }
 
     private function indexData(array $rows): array
@@ -90,20 +153,38 @@ final class DisasterContributionController extends Controller
         $confirmed = [];
         foreach ($rows as $row) {
             $summary = $this->summary($row);
-            if ($row['confirmed_at'] === null) {
+            if (in_array($row['status'], ['awaiting', 'queried'], true)) {
                 $pending[] = $summary + ['claim' => $row['description'] . ' · ' . $summary['value'], 'recorded' => $summary['meta']];
-            } else {
+            } elseif ($row['confirmed_at'] !== null) {
                 $confirmed[] = $summary + ['received' => $row['received_description'] ?? '', 'ack' => $row['ack_reference'] ?? ''];
             }
         }
         return compact('pending', 'confirmed');
     }
 
-    private function confirmation(array $row): array
+    /** @param list<string>|null $linked relief ids ticked in a refused form; null reads the saved links */
+    private function confirmation(array $row, ?array $linked = null): array
     {
-        return ['claim' => $this->summary($row) + ['date' => $row['handed_over_on'] ?? 'Not recorded', 'receipt' => $row['receipt_reference'] ?? 'Not recorded'],
-            'reliefRecords' => [], 'draft' => ['outcome' => '', 'received_description' => (string) ($row['received_description'] ?? ''),
+        $contributions = new DisasterContribution($this->pdo);
+        $id = (int) $row['id'];
+        $linked ??= array_map(static fn (array $relief): string => (string) $relief['id'], $contributions->linkedRelief($id));
+        $last = $contributions->latestConfirmation($id);
+        return ['claim' => $this->summary($row) + ['date' => $row['handed_over_on'] === null ? 'Not recorded' : date('j M Y', strtotime($row['handed_over_on'])),
+                'receipt' => $row['receipt_reference'] ?? 'Not recorded'],
+            'open' => in_array($row['status'], ['awaiting', 'queried'], true),
+            'query' => $row['status'] === 'queried' ? $this->moderatorQuery($contributions->timeline($id), (string) ($row['notes'] ?? '')) : '',
+            'reliefRecords' => array_map(static fn (array $relief): array => ['id' => (int) $relief['id'],
+                'title' => $relief['description'] . ' · ' . date('j M Y', strtotime($relief['distributed_on'])),
+                'checked' => in_array((string) $relief['id'], $linked, true)], $contributions->reliefOptions((int) $row['disaster_event_id'], $this->userId())),
+            'draft' => ['outcome' => (string) ($last['outcome'] ?? ''), 'received_description' => (string) ($row['received_description'] ?? ''),
                 'received_value' => (string) ($row['received_value'] ?? ''), 'received_on' => (string) ($row['received_on'] ?? ''),
-                'ack_reference' => (string) ($row['ack_reference'] ?? ''), 'note' => '']];
+                'ack_reference' => (string) ($row['ack_reference'] ?? ''), 'note' => (string) ($last['note'] ?? '')]];
+    }
+
+    /** The Liaison's open question, unless they put it to the sponsor. */
+    private function moderatorQuery(array $timeline, string $note): string
+    {
+        $last = $timeline === [] ? '' : (string) end($timeline)['action'];
+        return $last === 'query_sponsor' ? 'The Liaison is asking the sponsor: ' . $note : $note;
     }
 }

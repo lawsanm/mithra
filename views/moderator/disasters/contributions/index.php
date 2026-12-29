@@ -7,7 +7,7 @@ declare(strict_types=1);
  * (Plan §14.3). The Moderator states what they actually received so the
  * Liaison has a second account to check the sponsor's claim against.
  *
- * @var array $pending   rows: id, reference, sponsor, claim, recorded
+ * @var array $pending   rows: id, reference, sponsor, claim, recorded, status, status_label
  * @var array $confirmed rows: reference, sponsor, received, ack, status, status_label
  */
 
@@ -34,6 +34,8 @@ $baseUrl = base_url() . '/moderator/disasters/contributions';
     the sponsor's CSR report.
 </p>
 
+<?php include __DIR__ . '/../../../../partials/flash.php'; ?>
+
 <section class="section">
     <div class="section__head">
         <h2 class="section__title">Waiting for your confirmation</h2>
@@ -53,6 +55,7 @@ $baseUrl = base_url() . '/moderator/disasters/contributions';
                         <span class="list-row__meta"><?= e($row['claim']) ?></span>
                         <span class="list-row__meta"><?= e($row['recorded']) ?></span>
                     </div>
+                    <span class="badge badge--<?= e($row['status']) ?>"><?= e($row['status_label']) ?></span>
                     <a class="btn btn--primary" href="<?= e($baseUrl . '/' . $row['id']) ?>/confirm">Confirm receipt</a>
                 </li>
             <?php endforeach; ?>

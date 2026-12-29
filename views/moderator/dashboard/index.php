@@ -11,6 +11,7 @@ declare(strict_types=1);
  * @var array $verifications rows: initials, title, meta, status, status_label, href
  * @var array $approvals     rows: title, meta, status, status_label, href
  * @var array $cases         rows: title, meta, status, status_label, href
+ * @var bool  $disasterActive Disaster Mode is on in this division
  * @var array $relief        note under the disaster callout
  */
 
@@ -114,8 +115,10 @@ include __DIR__ . '/../../../partials/header.php';
     <div class="panel__head">
         <h2 class="panel__title">Disaster relief &amp; aid</h2>
         <div class="actions panel__actions">
-            <span class="preview-action"><button type="button" disabled class="btn btn--ghost">Report disaster</button><span class="demo-note">Not available in this demo</span></span>
-            <span class="preview-action"><button type="button" disabled class="btn btn--ghost">Record relief given</button><span class="demo-note">Not available in this demo</span></span>
+            <a class="btn btn--ghost" href="<?= base_url() ?>/moderator/disasters">Report disaster</a>
+            <?php if ($disasterActive): ?>
+                <a class="btn btn--ghost" href="<?= base_url() ?>/moderator/disasters/relief/create">Record relief given</a>
+            <?php endif; ?>
             <a class="btn btn--primary" href="<?= base_url() ?>/moderator/aid-vouching">Vouch aid requests</a>
         </div>
     </div>

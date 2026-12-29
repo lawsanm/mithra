@@ -35,7 +35,7 @@ try {
     $insert = $pdo->prepare("INSERT INTO users (role_id, full_name, nic, phone, address, password_hash, status) SELECT id, 'Moderator lifecycle check', :nic, :phone, 'Test address', 'unused', 'active' FROM roles WHERE code = 'moderator'");
     $insert->execute(['nic' => 'T' . $tag, 'phone' => (string) $phoneBase]);
     $userId = (int) $pdo->lastInsertId();
-    $insert = $pdo->prepare("INSERT INTO gn_divisions (name, district, moderator_id) VALUES (:name, 'Test district', :user)");
+    $insert = $pdo->prepare("INSERT INTO gn_divisions (name, district, province, moderator_id) VALUES (:name, 'Test district', 'Test province', :user)");
     $insert->execute(['name' => 'Lifecycle ' . $tag, 'user' => $userId]);
     $divisionId = (int) $pdo->lastInsertId();
     $wallets->openFor($userId);
@@ -83,7 +83,7 @@ try {
     check($pools->totalBalance() === $before, 'Forfeiture changed total points.');
 
     // Exercise launch nomination, evaluation and appointment using fresh fixtures.
-    $insert = $pdo->prepare("INSERT INTO gn_divisions (name, district) VALUES (:name, 'Test district')");
+    $insert = $pdo->prepare("INSERT INTO gn_divisions (name, district, province) VALUES (:name, 'Test district', 'Test province')");
     $insert->execute(['name' => 'Launch ' . $tag]);
     $launchDivision = (int) $pdo->lastInsertId();
     $membership = $pdo->prepare("INSERT INTO user_divisions (user_id, gn_division_id, membership_type, status, verified_at) VALUES (:user, :division, 'home', 'active', NOW())");
