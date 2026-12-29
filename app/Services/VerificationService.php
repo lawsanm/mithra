@@ -22,6 +22,9 @@ final class VerificationService
 
     private const REASON_MAX = 255;
 
+    /** Matches user_divisions.info_request_note and info_reply. */
+    public const INFO_NOTE_MAX = 500;
+
     /** Credited once per verified person, from the Sponsor Pool (Plan §4.3, §6.4). */
     public const WELCOME_BONUS = 200;
 
@@ -231,6 +234,49 @@ final class VerificationService
         }
 
         return (string) $application['full_name'];
+    }
+
+    /**
+     * Ask the applicant for more before deciding (Figma "Verification —
+     * Detail", Request more info). The application stays in the queue; the
+     * note is what the applicant reads when they sign in to answer.
+     *
+     * A temporary member hears through an in-app notification. A home
+     * applicant has no session to read one in, so the controller emails them
+     * and the sign-in screen sends them to the answer page (AuthService).
+     *
+     * @throws ValidationException when the note is missing or too long, or the
+     *                             application was decided in the meantime
+     *
+     * @return array<string, mixed> the application as it was asked about
+     */
+    public function requestInfo(int $id, int $moderatorId, string $note): array
+    {
+        $application = $this->pendingOrFail($id, $moderatorId);
+        $note        = trim($note);
+
+        if ($note === '') {
+            throw ValidationException::field('info_note', 'Say what you need — the applicant sees exactly this.');
+        }
+
+        if (mb_strlen($note) > self::INFO_NOTE_MAX) {
+            throw ValidationException::field('info_note', sprintf('Keep the request to %d characters.', self::INFO_NOTE_MAX));
+        }
+
+        if (!$this->memberships->requestInfo($id, $moderatorId, $note)) {
+            throw $this->alreadyDecided();
+        }
+
+        if ($application['membership_type'] === 'temporary') {
+            $this->notifications->push((int) $application['user_id'], 'community_info_requested', [
+                'title'  => 'More information needed: ' . $application['division_name'],
+                'detail' => $note,
+                'icon'   => 'info',
+                'href'   => '/community/temporary',
+            ]);
+        }
+
+        return $application;
     }
 
     /** An extension request waits on a live temporary row, not a pending one. */

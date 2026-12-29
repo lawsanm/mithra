@@ -109,6 +109,25 @@ check(
 $checks++;
 check(!password_verify('password', (string) $absent->getValue()), 'The decoy hash must match no known password.');
 
+// ── Answering a request for more information ────────────────────────────────
+// Only a pending applicant whose pending home application has an unanswered
+// question reaches the answer page; every other account gets its usual refusal.
+
+$asked = [
+    'status'            => 'pending',
+    'membership_status' => 'pending',
+    'info_requested_at' => '2026-11-20 10:00:00',
+    'info_replied_at'   => null,
+];
+check(AuthService::mayAnswerInfoRequest($asked), 'An applicant with an open question must reach the answer page.');
+check(!AuthService::mayAnswerInfoRequest(['info_replied_at' => '2026-11-21 09:00:00'] + $asked), 'An answered question waits for the moderator.');
+check(!AuthService::mayAnswerInfoRequest(['info_requested_at' => null] + $asked), 'Nothing asked means the usual pending refusal.');
+check(!AuthService::mayAnswerInfoRequest(['membership_status' => 'rejected'] + $asked), 'A rejected applicant is told so, not asked.');
+check(!AuthService::mayAnswerInfoRequest(['status' => 'active', 'membership_status' => 'active'] + $asked), 'An active member signs in normally.');
+check(!AuthService::mayAnswerInfoRequest(['status' => 'suspended'] + $asked), 'A suspended account is refused.');
+check(!AuthService::mayAnswerInfoRequest(['membership_status' => null] + $asked), 'A staff account with no division is never asked.');
+$checks += 7;
+
 // ── Password policy (shared by sign-up, reset and change) ───────────────────
 
 expect('policy accepts a long phrase', PasswordPolicy::errors('a good long phrase', 'a good long phrase'), []);

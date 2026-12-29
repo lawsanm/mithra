@@ -58,6 +58,7 @@ final class UserDivision extends BaseModel
 
         return $this->select(
             'SELECT ud.id, ud.status, ud.membership_type, ud.renewal_requested_at, ud.created_at, ud.verified_at,
+                    ud.info_requested_at, ud.info_replied_at,
                     u.full_name, u.nic, u.email, u.phone, u.address,
                     d.name AS division_name
                FROM user_divisions ud
@@ -94,6 +95,7 @@ final class UserDivision extends BaseModel
                     ud.membership_type, ud.expires_at, ud.decision_reason,
                     ud.renewal_proof_path, ud.renewal_requested_at,
                     ud.proof_type, ud.proof_file_path,
+                    ud.info_requested_at, ud.info_request_note, ud.info_replied_at, ud.info_reply,
                     u.full_name, u.nic, u.nic_photo_path, u.phone, u.email, u.address, u.status AS user_status,
                     d.name AS division_name, d.moderator_id, d.status AS division_status,
                     v.full_name AS decided_by_name
@@ -192,6 +194,89 @@ final class UserDivision extends BaseModel
         );
     }
 
+    // ── Request more info (Plan §18.1, §6.5) ────────────────────────────────
+
+    /**
+     * The moderator asks the applicant for more before deciding. Only an
+     * application still waiting — a pending row, or a live row with an
+     * extension request — can be asked about, and asking again replaces the
+     * earlier question and clears its answer.
+     *
+     * @return bool whether this call changed the row
+     */
+    public function requestInfo(int $id, int $moderatorId, string $note): bool
+    {
+        return $this->execute(
+            "UPDATE user_divisions
+                SET info_requested_at = NOW(), info_requested_by = :moderator, info_request_note = :note,
+                    info_replied_at = NULL, info_reply = NULL
+              WHERE id = :id AND (status = 'pending' OR renewal_requested_at IS NOT NULL)",
+            ['moderator' => $moderatorId, 'note' => $note, 'id' => $id]
+        ) === 1;
+    }
+
+    /**
+     * The applicant's open question, if the moderator is waiting on them.
+     *
+     * @param string $type 'home' or 'temporary'
+     *
+     * @return array<string, mixed>|null
+     */
+    public function openInfoRequest(int $userId, string $type): ?array
+    {
+        return $this->selectOne(
+            "SELECT ud.id, ud.gn_division_id, ud.status, ud.membership_type, ud.renewal_requested_at,
+                    ud.proof_file_path, ud.renewal_proof_path,
+                    ud.info_requested_at, ud.info_request_note,
+                    u.full_name, u.nic_photo_path,
+                    d.name AS division_name, d.moderator_id,
+                    m.full_name AS requested_by_name
+               FROM user_divisions ud
+               JOIN users u        ON u.id = ud.user_id
+               JOIN gn_divisions d ON d.id = ud.gn_division_id
+          LEFT JOIN users m        ON m.id = ud.info_requested_by
+              WHERE ud.user_id = :user AND ud.membership_type = :type
+                AND ud.info_requested_at IS NOT NULL AND ud.info_replied_at IS NULL
+                AND (ud.status = 'pending' OR ud.renewal_requested_at IS NOT NULL)
+              ORDER BY ud.info_requested_at DESC
+              LIMIT 1",
+            ['user' => $userId, 'type' => $type]
+        );
+    }
+
+    /**
+     * Record the applicant's answer, replacing whichever documents they sent
+     * again. Guarded on the question still being open, so a double submit or
+     * a decision made in between changes nothing.
+     *
+     * @param array{proof_file_path?: string, renewal_proof_path?: string} $documents
+     */
+    public function answerInfo(int $id, ?string $reply, array $documents): bool
+    {
+        $set    = '';
+        $params = ['reply' => $reply, 'id' => $id];
+
+        foreach (['proof_file_path', 'renewal_proof_path'] as $column) {
+            if (isset($documents[$column])) {
+                $set .= ", {$column} = :{$column}";
+                $params[$column] = $documents[$column];
+            }
+        }
+
+        return $this->execute(
+            "UPDATE user_divisions SET info_replied_at = NOW(), info_reply = :reply{$set}
+              WHERE id = :id AND info_requested_at IS NOT NULL AND info_replied_at IS NULL
+                AND (status = 'pending' OR renewal_requested_at IS NOT NULL)",
+            $params
+        ) === 1;
+    }
+
+    /** Whether the moderator is waiting on the applicant for this row. */
+    public static function awaitingApplicant(array $row): bool
+    {
+        return ($row['info_requested_at'] ?? null) !== null && ($row['info_replied_at'] ?? null) === null;
+    }
+
     // ── Temporary community (Plan §6.5) ─────────────────────────────────────
 
     /**
@@ -278,7 +363,9 @@ final class UserDivision extends BaseModel
                 SET membership_type = 'temporary', status = 'pending', proof_type = :type,
                     proof_file_path = :path, verified_by = NULL, verified_at = NULL, expires_at = NULL,
                     decision_reason = NULL, renewal_proof_path = NULL, renewal_requested_at = NULL,
-                    expiry_reminded_at = NULL, created_at = NOW()
+                    expiry_reminded_at = NULL, created_at = NOW(),
+                    info_requested_at = NULL, info_requested_by = NULL, info_request_note = NULL,
+                    info_replied_at = NULL, info_reply = NULL
               WHERE id = :id AND status IN ('rejected','expired','deactivated')",
             ['type' => $proofType, 'path' => $proofPath, 'id' => $id]
         ) === 1;
@@ -304,7 +391,10 @@ final class UserDivision extends BaseModel
     public function requestRenewal(int $id, string $proofPath): bool
     {
         return $this->execute(
-            "UPDATE user_divisions SET renewal_proof_path = :path, renewal_requested_at = NOW(), decision_reason = NULL
+            "UPDATE user_divisions
+                SET renewal_proof_path = :path, renewal_requested_at = NOW(), decision_reason = NULL,
+                    info_requested_at = NULL, info_requested_by = NULL, info_request_note = NULL,
+                    info_replied_at = NULL, info_reply = NULL
               WHERE id = :id AND membership_type = 'temporary' AND status IN ('active','paused')",
             ['path' => $proofPath, 'id' => $id]
         ) === 1;

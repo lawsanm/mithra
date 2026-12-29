@@ -26,6 +26,15 @@ final class AuthController extends Controller
     /** Who just applied, for the pending-review page. */
     private const REGISTERED = 'registered';
 
+    /**
+     * A pending applicant who proved their password and has a question to
+     * answer: their id and when they proved it. This is not a session — no
+     * other page reads it — and it lapses after ANSWER_SECONDS.
+     */
+    private const ANSWERING = 'info_answer';
+
+    private const ANSWER_SECONDS = 30 * 60;
+
     private AuthService $auth;
 
     public function __construct(PDO $pdo)
@@ -72,12 +81,19 @@ final class AuthController extends Controller
             // The raw value, not the validator's: a password is whatever was
             // typed, trailing spaces included.
             $account = $this->auth->authenticate($identifier, $this->posted('password'), $this->clientIp());
+        } catch (InfoRequestedException $exception) {
+            session_regenerate_id(true);
+            $_SESSION[self::ANSWERING] = ['id' => $exception->userId, 'at' => time()];
+            $this->redirect('/register/more-info');
+
+            return;
         } catch (ValidationException $exception) {
             $this->renderLogin(['errors' => $exception->errors(), 'identifier' => $identifier]);
 
             return;
         }
 
+        unset($_SESSION[self::ANSWERING]);
         $this->startSession($account);
         $this->redirect(home_for((string) $account['role_code']));
     }
@@ -225,6 +241,104 @@ final class AuthController extends Controller
         $_SESSION[self::REGISTERED] = ['name' => $draft['full_name'], 'division_id' => (int) $draft['gn_division_id']];
 
         $this->redirect('/register/pending');
+    }
+
+    // ── Answering a request for more information ────────────────────────────
+
+    /**
+     * GET /register/more-info — the moderator's question and the form that
+     * answers it. Reached only from the sign-in screen, by a pending applicant
+     * who has just proved their password (AuthService).
+     */
+    public function moreInfoForm(): void
+    {
+        $request = $this->openAnswer();
+
+        if ($request === null) {
+            return;
+        }
+
+        $this->renderMoreInfo($request, []);
+    }
+
+    /**
+     * POST /register/more-info.
+     */
+    public function moreInfo(): void
+    {
+        $request = $this->openAnswer();
+
+        if ($request === null) {
+            return;
+        }
+
+        try {
+            $this->replies()->answerHome((int) $_SESSION[self::ANSWERING]['id'], $this->posted('info_reply'), [
+                'nic_photo'     => uploaded_files('nic_photo'),
+                'address_proof' => uploaded_files('address_proof'),
+            ]);
+        } catch (ValidationException $exception) {
+            $this->renderMoreInfo($request, $exception->errors(), $this->posted('info_reply'));
+
+            return;
+        }
+
+        unset($_SESSION[self::ANSWERING]);
+        $this->flash('Thanks — your answer is with your moderator. You can sign in as soon as your application is approved.');
+        $this->redirect('/login');
+    }
+
+    /**
+     * The open question for the applicant this browser proved a password for,
+     * or null after redirecting them to sign in again.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function openAnswer(): ?array
+    {
+        if ($this->signedIn()) {
+            unset($_SESSION[self::ANSWERING]);
+            $this->redirect(home_for($this->role()));
+
+            return null;
+        }
+
+        $answering = $_SESSION[self::ANSWERING] ?? null;
+        $fresh     = is_array($answering) && time() - (int) ($answering['at'] ?? 0) <= self::ANSWER_SECONDS;
+        $request   = $fresh ? $this->replies()->openHomeRequest((int) ($answering['id'] ?? 0)) : null;
+
+        if ($request === null) {
+            unset($_SESSION[self::ANSWERING]);
+
+            if (is_array($answering)) {
+                $this->flash($fresh
+                    ? 'Nothing is waiting for your answer now. Sign in to see where your application stands.'
+                    : 'For your security, sign in again to answer your moderator.', 'error');
+            }
+
+            $this->redirect('/login');
+
+            return null;
+        }
+
+        return $request;
+    }
+
+    /**
+     * @param array<string, mixed>  $request
+     * @param array<string, string> $errors
+     */
+    private function renderMoreInfo(array $request, array $errors, string $reply = ''): void
+    {
+        $this->renderAuthPage('register-more-info', $errors, [
+            'firstName'     => strtok((string) $request['full_name'], ' ') ?: (string) $request['full_name'],
+            'divisionName'  => (string) $request['division_name'],
+            'moderatorName' => $request['requested_by_name'] === null ? 'Your moderator' : (string) $request['requested_by_name'],
+            'askedOn'       => date('j M Y', strtotime((string) $request['info_requested_at'])),
+            'note'          => (string) $request['info_request_note'],
+            'reply'         => $reply,
+            'noteMax'       => VerificationService::INFO_NOTE_MAX,
+        ]);
     }
 
     // ── Forgotten password ──────────────────────────────────────────────────
@@ -472,6 +586,17 @@ final class AuthController extends Controller
         $draft = $_SESSION[self::REGISTER_DRAFT] ?? null;
 
         return is_array($draft) ? $this->detailInput($draft) : null;
+    }
+
+    private function replies(): VerificationReplyService
+    {
+        return new VerificationReplyService(
+            $this->pdo,
+            new User($this->pdo),
+            new UserDivision($this->pdo),
+            new Notification($this->pdo),
+            PhotoStore::uploads()
+        );
     }
 
     private function registrations(): RegistrationService

@@ -18,6 +18,8 @@ declare(strict_types=1);
  * @var array       $proofTypes    value => label
  * @var array       $draft         division, proof_type
  * @var array       $errors        per-field messages
+ * @var array|null  $infoRequest   the moderator's open question: note, asked_on, moderator, reply, proof
+ * @var int         $noteMax       the longest reply allowed
  * @var array       $promotion     lines for the promotion modal
  * @var array|null  $flash
  */
@@ -45,7 +47,7 @@ include __DIR__ . '/../../partials/header.php';
 <?php include __DIR__ . '/../../partials/flash.php'; ?>
 
 <?php // Refusals for fields this state does not show still need to reach the member. ?>
-<?php $unshown = $canApply ? array_intersect_key($errors, ['form' => 1]) : array_diff_key($errors, ['renewal_proof' => 1]); ?>
+<?php $unshown = $canApply ? array_intersect_key($errors, ['form' => 1]) : array_diff_key($errors, ['renewal_proof' => 1, 'info_reply' => 1, 'info_proof' => 1]); ?>
 <?php if ($unshown !== []): ?>
     <p class="notice notice--error"><?= e(implode(' ', $unshown)) ?></p>
 <?php endif; ?>
@@ -61,6 +63,38 @@ include __DIR__ . '/../../partials/header.php';
 
         <?php if ($current['reason'] !== ''): ?>
             <p class="notice notice--warning">Your last extension was not approved. Reason: <?= e($current['reason']) ?></p>
+        <?php endif; ?>
+
+        <?php if ($infoRequest !== null): ?>
+            <form class="stack" method="post" action="<?= base_url() ?>/community/temporary/more-info" enctype="multipart/form-data" novalidate aria-labelledby="info-request-title">
+                <?= csrf_field() ?>
+                <p class="notice notice--warning">
+                    <svg class="icon icon--sm" aria-hidden="true"><use href="#icon-alert-triangle"></use></svg>
+                    <span>
+                        <strong id="info-request-title">More information needed.</strong>
+                        <?= e($infoRequest['moderator']) ?> asked on <?= e($infoRequest['asked_on']) ?>:
+                        <?= nl2br(e($infoRequest['note'])) ?>
+                    </span>
+                </p>
+
+                <div class="field">
+                    <label class="field__label" for="info-reply">Your reply (optional)</label>
+                    <textarea class="input" id="info-reply" name="info_reply" rows="3"
+                              <?= isset($errors['info_reply']) ? 'aria-invalid="true"' : '' ?>><?= e($infoRequest['reply']) ?></textarea>
+                    <?= field_error($errors, 'info_reply') ?>
+                </div>
+
+                <label class="upload-drop<?= isset($errors['info_proof']) ? ' upload-drop--invalid' : '' ?>">
+                    <span class="upload-drop__glyph" aria-hidden="true">＋</span>
+                    <span data-upload-name>Upload new <?= e($infoRequest['proof']) ?> (optional) — it replaces the one you sent</span>
+                    <input class="visually-hidden" type="file" name="info_proof" accept="image/jpeg,image/png,image/webp">
+                </label>
+                <?= field_error($errors, 'info_proof') ?>
+
+                <div class="actions">
+                    <button class="btn btn--primary" type="submit">Send to moderator</button>
+                </div>
+            </form>
         <?php endif; ?>
 
         <?php if ($state === 'pending'): ?>

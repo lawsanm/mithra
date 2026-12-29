@@ -63,8 +63,16 @@ final class AuthService
             );
         }
 
-        // The password has now proved this is the account holder, so naming the
-        // real obstacle tells them something they are entitled to know.
+        // The password has now proved this is the account holder. One whose
+        // moderator is waiting on them is shown the question instead of a
+        // refusal — the account itself stays pending and gets no session.
+        if (self::mayAnswerInfoRequest($account)) {
+            $this->throttle->record(self::SCOPE, $identifier, $ip, true);
+
+            throw new InfoRequestedException((int) $account['id']);
+        }
+
+        // Naming the real obstacle tells them something they are entitled to know.
         $refusal = $this->refusalFor(
             (string) $account['status'],
             $account['membership_status'] === null ? null : (string) $account['membership_status']
@@ -85,6 +93,20 @@ final class AuthService
         unset($account['password_hash']);
 
         return $account;
+    }
+
+    /**
+     * A pending account whose pending home application has an unanswered
+     * request for more information. Every other shape of account — active,
+     * rejected, suspended, or pending with nothing asked — is not.
+     *
+     * @param array<string, mixed> $account a login row
+     */
+    public static function mayAnswerInfoRequest(array $account): bool
+    {
+        return ($account['status'] ?? null) === 'pending'
+            && ($account['membership_status'] ?? null) === 'pending'
+            && UserDivision::awaitingApplicant($account);
     }
 
     /**
