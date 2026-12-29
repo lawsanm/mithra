@@ -37,6 +37,18 @@ final class User extends BaseModel
         return (int) $this->selectValue("SELECT COUNT(*) FROM users u JOIN roles r ON r.id = u.role_id WHERE r.code = 'sponsor_liaison' AND u.status = 'active'");
     }
 
+    /** @return list<int> Active Sponsor Liaison account IDs. */
+    public function activeLiaisonIds(): array
+    {
+        return $this->selectIds(
+            "SELECT u.id
+               FROM users u
+               JOIN roles r ON r.id = u.role_id
+              WHERE r.code = 'sponsor_liaison' AND u.status = 'active'
+              ORDER BY u.id"
+        );
+    }
+
     public function assignLiaisonRole(int $id, bool $grant): void
     {
         $this->execute('UPDATE users u JOIN roles r ON r.code = :role SET u.role_id = r.id WHERE u.id = :id', ['id' => $id, 'role' => $grant ? 'sponsor_liaison' : 'member']);
@@ -199,6 +211,46 @@ final class User extends BaseModel
         return $this->execute(
             "UPDATE users SET nic_photo_path = :path WHERE id = :id AND status = 'pending'",
             ['path' => $path, 'id' => $id]
+        ) === 1;
+    }
+
+    /** Suspend an active member after an Admin ruling on a confirmed total loss. */
+    public function suspendForTotalLoss(int $id): bool
+    {
+        return $this->execute(
+            "UPDATE users SET status = 'suspended' WHERE id = :id AND status = 'active'",
+            ['id' => $id]
+        ) === 1;
+    }
+
+    /** Lock a member account before an Admin suspension or reinstatement. */
+    public function lockForAdminSuspension(int $id): ?array
+    {
+        return $this->selectOne(
+            'SELECT u.id, u.full_name, u.status, r.code AS role_code
+               FROM users u JOIN roles r ON r.id = u.role_id
+              WHERE u.id = :id FOR UPDATE',
+            ['id' => $id]
+        );
+    }
+
+    public function suspendMemberByAdmin(int $id): bool
+    {
+        return $this->execute(
+            "UPDATE users u JOIN roles r ON r.id = u.role_id
+                SET u.status = 'suspended'
+              WHERE u.id = :id AND u.status = 'active' AND r.code = 'member'",
+            ['id' => $id]
+        ) === 1;
+    }
+
+    public function reinstateMemberByAdmin(int $id): bool
+    {
+        return $this->execute(
+            "UPDATE users u JOIN roles r ON r.id = u.role_id
+                SET u.status = 'active'
+              WHERE u.id = :id AND u.status = 'suspended' AND r.code = 'member'",
+            ['id' => $id]
         ) === 1;
     }
 

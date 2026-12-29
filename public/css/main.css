@@ -3603,6 +3603,7 @@ button:disabled, input:disabled, select:disabled, textarea:disabled { cursor: no
 .u-mb-4 { margin-bottom: var(--space-4); }
 .u-ml-2 { margin-left: var(--space-2); }
 .u-text-center { text-align: center; }
+.u-text-right { text-align: right; }
 .u-text-lede { font-size: var(--text-lede); }
 .u-text-success { color: var(--color-success-text); }
 .u-text-error { color: var(--color-error); }

@@ -81,8 +81,6 @@ final class AdminController extends Controller
             'admin/moderators/appoint'     => $this->appointment($id),
             'admin/moderators/show'        => $this->moderator($id),
             'admin/moderators/objections'  => $this->objections($id),
-            'admin/disputes/index'         => $this->disputes(),
-            'admin/disputes/show'          => $this->dispute($id),
             'admin/disaster/index'         => $this->disaster(),
             'admin/categories/index'       => $this->categories(),
             'admin/pools/index'            => $this->pools(),
@@ -232,6 +230,21 @@ final class AdminController extends Controller
 
         $this->flash($id === 0 ? 'Category created.' : 'Category updated.');
         $this->redirect('/admin/categories');
+    }
+
+    /** POST /admin/pools/reserve/notify-liaison. */
+    public function notifyReserveLiaison(): void
+    {
+        $this->attempt(
+            fn (): string => (new AdminPoolService(
+                $this->pdo,
+                new PointPool($this->pdo),
+                new User($this->pdo),
+                new Notification($this->pdo)
+            ))->notifyLiaisons(),
+            '/admin/pools/reserve',
+            ['Sponsor Liaison unavailable', 'Return to reserve management and try again.']
+        );
     }
 
     /** POST /admin/moderators/candidates. */
@@ -1006,59 +1019,6 @@ final class AdminController extends Controller
         ];
     }
 
-    // ── Disputes ────────────────────────────────────────────────────────────
-
-    /** @return array<string, mixed> */
-    private function disputes(): array
-    {
-        return [
-            'disputes' => array_map(fn (array $row): array => [
-                'title'        => (string) ($row['item_title'] ?? 'Dispute #' . $row['id']),
-                'case_number'  => $this->caseNumber((int) $row['id']),
-                'division'     => (string) ($row['division_name'] ?? ''),
-                'parties'      => ($row['lender_name'] ?? '') . ' vs ' . ($row['borrower_name'] ?? ''),
-                'escalated_at' => date('d M Y', strtotime((string) $row['created_at'])),
-                'reason'       => (int) $row['days_open'] . ' days open',
-                'status'       => (int) $row['days_open'] > 7 ? 'error' : 'warning',
-                'status_label' => (int) $row['days_open'] > 7 ? 'Past timer' : 'Open',
-                'href'         => base_url() . '/admin/disputes/' . $row['id'],
-            ], (new Dispute($this->pdo))->openList()),
-        ];
-    }
-
-    /** @return array<string, mixed>|null */
-    private function dispute(int $id): ?array
-    {
-        $row = (new Dispute($this->pdo))->findWithHistory($id);
-
-        if ($row === null) {
-            return null;
-        }
-
-        $history = [[
-            'text' => sprintf('Dispute raised: %s', $row['reason']),
-            'date' => date('j M Y', strtotime((string) $row['created_at'])),
-        ]];
-
-        if ($row['ruling_at'] !== null) {
-            $history[] = [
-                'text' => 'Ruling recorded: ' . ($row['resolution'] ?? ''),
-                'date' => date('j M Y', strtotime((string) $row['ruling_at'])),
-            ];
-        }
-
-        return [
-            'dispute' => [
-                'title'        => (string) ($row['item_title'] ?? 'Dispute'),
-                'case_number'  => $this->caseNumber($id),
-                'status'       => $row['status'] === 'open' ? 'error' : 'success',
-                'status_label' => ucfirst((string) $row['status']),
-            ],
-            'history'      => $history,
-            'proposed_pts' => '',
-        ];
-    }
-
     private function caseNumber(int $id): string
     {
         return 'DC-' . str_pad((string) $id, 4, '0', STR_PAD_LEFT);
@@ -1352,12 +1312,17 @@ final class AdminController extends Controller
         // Trust scores and suspension apply to residents only — staff and
         // sponsor accounts never lend or borrow.
         $isResident = in_array($users->roleCode($id), ['member', 'moderator'], true);
+        $isMember = $users->roleCode($id) === 'member';
+        $suspensionRecords = new AccountSuspension($this->pdo);
+        $suspensionHistory = $suspensionRecords->historyFor($id);
+        $hasActiveSuspension = $suspensionRecords->hasOpenForUser($id);
 
         return [
             'user' => [
                 'id'          => $id,
                 'is_resident' => $isResident,
-                'can_suspend' => $isResident && in_array((string) $row['status'], ['active', 'pending'], true),
+                'can_suspend' => $isMember && (string) $row['status'] === 'active' && !$hasActiveSuspension,
+                'can_reinstate' => $isMember && (string) $row['status'] === 'suspended' && $hasActiveSuspension,
                 'initials'    => User::initials((string) $row['full_name']),
                 'name'        => (string) $row['full_name'],
                 'email'       => (string) ($row['email'] ?? '') ?: '—',
@@ -1380,6 +1345,12 @@ final class AdminController extends Controller
                     . ' · ' . ($entry['incoming'] ? '+' : '−') . number_format((int) $entry['amount']) . ' pts',
                 'meta'      => date('j M Y', strtotime((string) $entry['created_at'])),
             ], array_slice((new Wallet($this->pdo))->activity($id), 0, 5)),
+            'suspension_history' => array_map(static fn (array $record): array => [
+                'reason' => (string) $record['reason'],
+                'started_at' => date('j M Y, H:i', strtotime((string) $record['started_at'])),
+                'ended_at' => $record['ended_at'] === null ? null : date('j M Y, H:i', strtotime((string) $record['ended_at'])),
+                'admin_name' => (string) ($record['admin_name'] ?? 'Former administrator'),
+            ], $suspensionHistory),
         ];
     }
 

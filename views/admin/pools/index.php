@@ -22,8 +22,6 @@ include __DIR__ . '/../../../partials/header.php';
     <h1 class="page-header__title">Six-pool accounting</h1>
     <div class="page-header__action actions">
         <a class="btn btn--ghost" href="<?= base_url() ?>/admin/pools/sponsor-ledger">Sponsor Fund Ledger</a>
-        <a class="btn btn--ghost" href="<?= base_url() ?>/admin/ledger">Open ledger</a>
-        <button class="btn btn--primary" type="button" disabled title="Not available in this demo">Run invariant check now</button>
     </div>
 </header>
 
@@ -51,7 +49,6 @@ include __DIR__ . '/../../../partials/header.php';
                     <span class="list-row__meta"><?= e($job['last_run']) ?></span>
                 </div>
                 <span class="badge badge--<?= e($job['status']) ?>"><?= e($job['status_label']) ?></span>
-                <button class="btn btn--ghost" type="button" disabled title="Not available in this demo">Trigger</button>
             </li>
         <?php endforeach; ?>
     </ul>
